@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Irish Household Budget Dashboard — CSO 2022–23 Baseline</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#171e2e; --panel2:#1d2639; --border:#2a3450;
+    --text:#e8ecf5; --muted:#93a0b8; --accent:#4f8cff; --green:#22c55e; --red:#ef4444; --amber:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+  header{padding:22px 28px 14px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  h1{font-size:21px;margin:0}
+  .subtitle{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;
+    padding:8px 14px;font-size:13px;cursor:pointer;transition:background .15s}
+  button:hover,.btn:hover{background:#26314a}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{background:#3d7bef}
+  main{padding:0 28px 40px;max-width:1500px;margin:0 auto}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:10px 0 22px}
+  .kpi{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+  .kpi .label{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
+  .kpi .value{font-size:23px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .delta{font-size:12px;margin-top:2px;font-variant-numeric:tabular-nums}
+  .pos{color:var(--green)} .neg{color:var(--red)} .flat{color:var(--muted)}
+  .grid{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+  @media(max-width:1000px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:18px}
+  .panel h2{font-size:14px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+  .macro-row{margin-bottom:14px}
+  .macro-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .macro-top label{font-size:13px}
+  .macro-val{font-weight:650;font-variant-numeric:tabular-nums;color:var(--accent);white-space:nowrap}
+  .macro-note{color:var(--muted);font-size:11.5px;margin-top:2px}
+  input[type=range]{width:100%;accent-color:var(--accent);margin:6px 0 0;height:22px}
+  .item{border-top:1px solid var(--border);padding:10px 0}
+  .item:first-of-type{border-top:none}
+  .item-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .item-head .name{font-size:13.5px}
+  .item-head .eff{font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .item-head .eff b{color:var(--text)}
+  .ctrl-row{display:flex;gap:8px;align-items:center;margin-top:6px}
+  .ctrl-row input[type=number]{width:92px;background:var(--panel2);border:1px solid var(--border);color:var(--text);
+    border-radius:7px;padding:5px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+  .ctrl-row input[type=number]:disabled{opacity:.55}
+  .ctrl-row input[type=range]{flex:1;margin:0}
+  .step{width:26px;height:26px;padding:0;line-height:1;font-size:15px;border-radius:6px}
+  .share{font-size:11px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+  .subs{margin:8px 0 0 14px;padding-left:10px;border-left:2px solid var(--border)}
+  .subs .item{padding:6px 0}
+  .subs .item-head .name{font-size:12.5px;color:var(--muted)}
+  .toggle-sub{background:none;border:none;color:var(--accent);font-size:11.5px;padding:2px 0;cursor:pointer}
+  .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-top:4px}
+  .chart-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .chart-card h3{margin:0 0 10px;font-size:13.5px;font-weight:600;color:var(--text)}
+  .chart-wrap{position:relative;height:290px}
+  .import-area{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  #importStatus{font-size:12.5px;color:var(--muted)}
+  #importStatus.ok{color:var(--green)} #importStatus.err{color:var(--red)}
+  footer{color:var(--muted);font-size:11.5px;padding:6px 28px 30px;max-width:1500px;margin:0 auto}
+  footer a{color:var(--accent)}
+  ::-webkit-scrollbar{width:10px} ::-webkit-scrollbar-thumb{background:var(--border);border-radius:6px}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🇮🇪 Irish Household Budget Dashboard</h1>
+    <div class="subtitle">Baseline: CSO Household Budget Survey 2022–23 (€1,007.47/week) &amp; SILC 2023 income (€1,736 gross/week). All figures are weekly averages for an average Irish household.</div>
+  </div>
+  <div class="actions">
+    <button id="btnReset">↺ Reset to CSO baseline</button>
+    <button id="btnExport">⬇ Export CSV</button>
+    <button id="btnTemplate">⬇ Import template</button>
+  </div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><div class="label">Gross weekly income</div><div class="value" id="kpiGross">—</div><div class="delta flat" id="kpiGrossDelta"></div></div>
+    <div class="kpi"><div class="label">Disposable income (net)</div><div class="value" id="kpiNet">—</div><div class="delta flat" id="kpiNetDelta"></div></div>
+    <div class="kpi"><div class="label">Weekly expenditure</div><div class="value" id="kpiExp">—</div><div class="delta flat" id="kpiExpDelta"></div></div>
+    <div class="kpi"><div class="label">Weekly surplus / deficit</div><div class="value" id="kpiSurplus">—</div><div class="delta flat" id="kpiSurplusDelta"></div></div>
+    <div class="kpi"><div class="label">Annual saving (52 wks)</div><div class="value" id="kpiAnnual">—</div><div class="delta flat" id="kpiAnnualDelta"></div></div>
+  </section>
+
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <h2>⚙ Macro factors</h2>
+        <div id="macroList"></div>
+        <button class="toggle-sub" id="btnMacroReset">reset macro sliders</button>
+      </div>
+
+      <div class="panel">
+        <h2>📥 Import spreadsheet data</h2>
+        <div class="import-area">
+          <label class="btn" for="fileInput">Choose CSV / XLSX file…</label>
+          <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" hidden>
+          <span id="importStatus">Columns: <code>Type, Item, Amount</code> — Type is income, deduction or expenditure.</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>💶 Income (weekly)</h2>
+        <div id="incomeList"></div>
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:8px;display:flex;justify-content:space-between;font-size:13px">
+          <span style="color:var(--muted)">Disposable income</span><b id="netInline">—</b>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>🛒 Expenditure (weekly) — drag the sliders or type a value</h2>
+      <div id="expList"></div>
+      <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:8px;display:flex;justify-content:space-between;font-size:13px">
+        <span style="color:var(--muted)">Total expenditure</span><b id="expInline">—</b>
+      </div>
+    </div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-card"><h3>Expenditure mix — current scenario</h3><div class="chart-wrap"><canvas id="chartExpPie"></canvas></div></div>
+    <div class="chart-card"><h3>Gross income composition</h3><div class="chart-wrap"><canvas id="chartIncPie"></canvas></div></div>
+    <div class="chart-card"><h3>Expenditure by category: CSO baseline vs current</h3><div class="chart-wrap"><canvas id="chartCompare"></canvas></div></div>
+    <div class="chart-card"><h3>Cumulative savings, 12-month projection</h3><div class="chart-wrap"><canvas id="chartProjection"></canvas></div></div>
+  </div>
+</main>
+
+<footer>
+  Sources: <a href="https://www.cso.ie/en/releasesandpublications/ep/p-hbs/householdbudgetsurvey2022-2023/">CSO Household Budget Survey 2022–2023</a> and
+  <a href="https://www.cso.ie/en/releasesandpublications/ep/p-silc/surveyonincomeandlivingconditionssilc2023/householdincome/">CSO SILC 2023</a>.
+  A simplified illustrative model — macro sliders apply indicative pass-through rates per category and do not constitute a forecasting tool.
+</footer>
+
+<script>
+"use strict";
+
+/* ---------- Baseline data (CSO HBS 2022-23 & SILC 2023, weekly €) ---------- */
+const BASELINE = {
+  income: [
+    { id:"emp",      label:"Employment income (gross wages)",        value:1150, kind:"direct" },
+    { id:"self",     label:"Self-employment / farm income",          value:95,   kind:"direct" },
+    { id:"invest",   label:"Pensions, rent & investment income",     value:264,  kind:"direct" },
+    { id:"transfers",label:"Social transfers (state pension, child benefit, etc.)", value:227, kind:"transfer" },
+    { id:"tax",      label:"Income tax (PAYE) — deduction",          value:252,  kind:"deduction" },
+    { id:"usc",      label:"USC — deduction",                        value:63,   kind:"deduction" },
+    { id:"prsi",     label:"PRSI — deduction",                       value:70,   kind:"deduction" }
+  ],
+  expenditure: [
+    { id:"housing",   label:"Housing (rent, mortgage, insurance, LPT, refuse, upkeep)", value:184.56,
+      subs:[
+        { id:"mortgage", label:"Mortgage payments", value:63.00 },
+        { id:"rent",     label:"Rent",              value:58.00 },
+        { id:"hother",   label:"Insurance, LPT, refuse, maintenance & improvements", value:63.56 }
+      ]},
+    { id:"food",      label:"Food",                                    value:160.93 },
+    { id:"transport", label:"Transport",                               value:142.39 },
+    { id:"misc",      label:"Miscellaneous goods, services & other",   value:333.02,
+      subs:[
+        { id:"pensions", label:"Pension contributions",       value:54.14 },
+        { id:"medical",  label:"Medical (doctors, medicines, health insurance)", value:54.24 },
+        { id:"holidays", label:"Holidays",                    value:52.49 },
+        { id:"mremainder",label:"Other miscellaneous",        value:70.23 },
+        { id:"sports",   label:"Sports & leisure activities", value:23.95 },
+        { id:"phone",    label:"Phone & broadband",           value:16.87 },
+        { id:"mtoothers",label:"Money given to other persons",value:16.15 },
+        { id:"education",label:"Education & training",        value:13.50 },
+        { id:"tv",       label:"Television & streaming",      value:13.41 },
+        { id:"childcare",label:"Childcare",                   value:6.38 },
+        { id:"reading",  label:"Reading materials",           value:7.43 },
+        { id:"charity",  label:"Charitable donations",        value:2.50 },
+        { id:"betting",  label:"Betting & lotteries",         value:2.73 }
+      ]},
+    { id:"fuel",      label:"Fuel & light (electricity, gas, oil, solid fuel)", value:63.11 },
+    { id:"clothing",  label:"Clothing & footwear",                     value:39.54 },
+    { id:"durable",   label:"Household durable goods (furniture, appliances)", value:34.98 },
+    { id:"alcohol",   label:"Alcoholic drink & tobacco",               value:28.38 },
+    { id:"nondurable",label:"Household non-durable goods (cleaning, toiletries)", value:20.56 }
+  ],
+  macros: { inflation:0, energy:0, wageDeal:0, welfare:0, rent:0, rates:0, vat:0 }
+};
+
+const MACRO_DEFS = [
+  { id:"inflation", label:"General inflation (CPI)",              min:-10, max:25,   step:0.5,  unit:"%", def:0,
+    note:"Applied per category — e.g. food ~95%, energy ~20%, fixed-rate mortgage 0% pass-through." },
+  { id:"energy",    label:"Energy prices (electricity, gas, oil)", min:-50, max:50,  step:1,    unit:"%", def:0,
+    note:"Full effect on Fuel & Light; ~35% pass-through to Transport (motor fuels)." },
+  { id:"wageDeal",  label:"Public sector wage deal / national pay agreement", min:0, max:15, step:0.25, unit:"%", def:0,
+    note:"Public deal flows economy-wide with ~60% pass-through to household earnings; tax & PRSI rise in line." },
+  { id:"welfare",   label:"Social welfare & benefit increases",    min:0,  max:15,   step:0.5,  unit:"%", def:0,
+    note:"Also picks up inflation-linked state pension increases (half of CPI)." },
+  { id:"rent",      label:"Rent changes (incl. RPZ cap effects)",  min:-10, max:20,  step:0.5,  unit:"%", def:0,
+    note:"Applies to the rent component of Housing only." },
+  { id:"rates",     label:"ECB / mortgage interest rate change",   min:-3, max:6,    step:0.25, unit:"pp", def:0,
+    note:"Each 1pp adds roughly 10% to mortgage repayments (typical remaining term)." },
+  { id:"vat",       label:"VAT rate change",                       min:-5, max:10,   step:0.5,  unit:"pp", def:0,
+    note:"Food has a reduced effect (~50%) due to zero-rated items." }
+];
+
+const SENS = {
+  housing:   { inflation:0.35, energy:0,    vat:0   },
+  food:      { inflation:0.95, energy:0.05, vat:0.5 },
+  transport: { inflation:0.70, energy:0.35, vat:0.7 },
+  misc:      { inflation:0.60, energy:0.05, vat:0.5 },
+  fuel:      { inflation:0.20, energy:1.00, vat:0.9 },
+  clothing:  { inflation:1.00, energy:0,    vat:1.0 },
+  durable:   { inflation:1.00, energy:0,    vat:1.0 },
+  nondurable:{ inflation:1.00, energy:0,    vat:1.0 },
+  alcohol:   { inflation:0.90, energy:0,    vat:1.0 }
+};
+
+const PALETTE = ["#4f8cff","#22c55e","#f59e0b","#ef4444","#a855f7","#14b8a6","#f97316","#64748b","#ec4899","#84cc16","#06b6d4","#eab308","#fb7185","#8b5cf6","#10b981"];
+
+/* ---------- State (persisted in localStorage) ---------- */
+const STORE_KEY = "ie-budget-dashboard-v1";
+let DATA = load();
+
+function freshData(){ return JSON.parse(JSON.stringify(BASELINE)); }
+function load(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(raw){ const d = JSON.parse(raw); if(d && d.income && d.expenditure && d.macros) return d; }
+  }catch(e){}
+  return freshData();
+}
+function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }catch(e){} }
+
+const M = () => DATA.macros;
+const euro = n => "€" + Number(n).toLocaleString("en-IE",{minimumFractionDigits:2, maximumFractionDigits:2});
+const euro0 = n => "€" + Math.round(n).toLocaleString("en-IE");
+const norm = s => String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+
+/* ---------- Model ---------- */
+function incomeMultiplier(item){
+  const m = M();
+  if(item.kind === "deduction") return 1 + (m.wageDeal/100)*0.6;
+  if(item.kind === "transfer")  return 1 + (m.welfare/100) + (m.inflation/100)*0.5;
+  if(item.id === "invest")      return 1 + (m.inflation/100)*0.3;
+  return 1 + (m.wageDeal/100)*0.6; /* employment & self-employment */
+}
+
+function effIncome(item){ return item.value * incomeMultiplier(item); }
+
+function effExp(cat){
+  const m = M();
+  if(cat.id === "housing" && cat.subs){
+    const g = id => (cat.subs.find(s=>s.id===id)||{value:0}).value;
+    const mMort  = 1 + 0.10*m.rates;
+    const mRent  = 1 + (m.rent/100) + (m.inflation/100)*0.3;
+    const mOther = (1 + (m.inflation/100)*0.8) * (1 + (m.vat/100)*0.5);
+    return g("mortgage")*mMort + g("rent")*mRent + g("hother")*mOther;
+  }
+  const s = SENS[cat.id] || { inflation:1, energy:0, vat:1 };
+  return cat.value * (1+(m.inflation/100)*s.inflation) * (1+(m.energy/100)*s.energy) * (1+(m.vat/100)*s.vat);
+}
+
+function effSub(cat, sub){
+  const m = M();
+  if(cat.id === "housing"){
+    if(sub.id === "mortgage") return sub.value * (1 + 0.10*m.rates);
+    if(sub.id === "rent")     return sub.value * (1 + (m.rent/100) + (m.inflation/100)*0.3);
+    return sub.value * (1 + (m.inflation/100)*0.8) * (1 + (m.vat/100)*0.5);
+  }
+  const s = SENS[cat.id] || {};
+  return sub.value * (1+(m.inflation/100)*(s.inflation||0)) * (1+(m.energy/100)*(s.energy||0)) * (1+(m.vat/100)*(s.vat||0));
+}
+
+function totals(){
+  const gross = DATA.income.filter(i=>i.kind!=="deduction").reduce((a,i)=>a+effIncome(i),0);
+  const ded   = DATA.income.filter(i=>i.kind==="deduction").reduce((a,i)=>a+effIncome(i),0);
+  const exp   = DATA.expenditure.reduce((a,c)=>a+effExp(c),0);
+  const net = gross - ded;
+  const baseGross = BASELINE.income.filter(i=>i.kind!=="deduction").reduce((a,i)=>a+i.value,0);
+  const baseDed   = BASELINE.income.filter(i=>i.kind==="deduction").reduce((a,i)=>a+i.value,0);
+  const baseExp   = BASELINE.expenditure.reduce((a,c)=>a+c.value,0);
+  return { gross, ded, exp, net, surplus: net-exp,
+           baseGross, baseNet: baseGross-baseDed, baseExp, baseSurplus: baseGross-baseDed-baseExp };
+}
+
+/* ---------- Baseline CSO surplus (for projection & deltas) ---------- */
+const BASE_SURPLUS = (()=>{ const b=BASELINE; return b.income.filter(i=>i.kind!=="deduction").reduce((a,i)=>a+i.value,0)
+  - b.income.filter(i=>i.kind==="deduction").reduce((a,i)=>a+i.value,0) - b.expenditure.reduce((a,c)=>a+c.value,0); })();
+
+/* ---------- Build controls ---------- */
+const $ = id => document.getElementById(id);
+
+function buildMacros(){
+  const wrap = $("macroList"); wrap.innerHTML = "";
+  MACRO_DEFS.forEach(def=>{
+    const row = document.createElement("div");
+    row.className = "macro-row";
+    row.innerHTML = `
+      <div class="macro-top">
+        <label for="mac_${def.id}">${def.label}</label>
+        <span class="macro-val" id="macv_${def.id}"></span>
+      </div>
+      <input type="range" id="mac_${def.id}" min="${def.min}" max="${def.max}" step="${def.step}" value="${DATA.macros[def.id] ?? def.def}">
+      <div class="macro-note">${def.note}</div>`;
+    wrap.appendChild(row);
+    const input = row.querySelector("input");
+    input.addEventListener("input", ()=>{
+      DATA.macros[def.id] = parseFloat(input.value);
+      $("macv_"+def.id).textContent = fmtMacro(DATA.macros[def.id], def.unit);
+      save(); updateOutputs();
+    });
+    $("macv_"+def.id).textContent = fmtMacro(DATA.macros[def.id] ?? def.def, def.unit);
+  });
+}
+function fmtMacro(v, unit){ return (v>0?"+":"") + v + (unit==="pp" ? " pp" : "%"); }
+
+function incomeSliderMax(item){
+  const b = BASELINE.income.find(i=>i.id===item.id);
+  const base = b ? b.value : item.value;
+  return Math.max(200, Math.round(base*2.5));
+}
+
+function buildIncome(){
+  const wrap = $("incomeList"); wrap.innerHTML = "";
+  DATA.income.forEach(item=>{
+    const max = incomeSliderMax(item);
+    const row = document.createElement("div");
+    row.className = "item";
+    row.innerHTML = `
+      <div class="item-head"><span class="name">${item.label}</span><span class="eff" id="effinc_${item.id}"></span></div>
+      <div class="ctrl-row">
+        <input type="number" id="numinc_${item.id}" min="0" max="${max}" step="1" value="${item.value}">
+        <input type="range" id="rnginc_${item.id}" min="0" max="${max}" step="1" value="${item.value}">
+      </div>`;
+    wrap.appendChild(row);
+    const num = row.querySelector("input[type=number]"), rng = row.querySelector("input[type=range]");
+    const set = v=>{
+      v = Math.max(0, Math.min(max, parseFloat(v)||0));
+      item.value = Math.round(v*100)/100; num.value = v; rng.value = v;
+      save(); updateOutputs();
+    };
+    num.addEventListener("change", ()=>set(num.value));
+    rng.addEventListener("input", ()=>set(rng.value));
+  });
+}
+
+function catSliderMax(cat){
+  const b = BASELINE.expenditure.find(c=>c.id===cat.id);
+  const base = b ? b.value : cat.value;
+  return Math.max(50, Math.round(base*3));
+}
+function subSliderMax(cat, sub){
+  const b = BASELINE.expenditure.find(c=>c.id===cat.id);
+  const bs = b && b.subs ? (b.subs.find(s=>s.id===sub.id)||{}).value : sub.value;
+  return Math.max(20, Math.round((bs ?? sub.value)*3));
+}
+
+function buildExpenditure(){
+  const wrap = $("expList"); wrap.innerHTML = "";
+  DATA.expenditure.forEach(cat=>{
+    const hasSubs = !!cat.subs && cat.subs.length>0;
+    const open = hasSubs && cat._subsOpen;
+    const row = document.createElement("div");
+    row.className = "item";
+    row.innerHTML = `
+      <div class="item-head">
+        <span class="name">${cat.label}</span>
+        <span class="eff" id="eff_${cat.id}"></span>
+      </div>
+      <div class="ctrl-row">
+        <button class="step" data-step="-1" data-t="cat" data-id="${cat.id}">−</button>
+        <input type="number" id="num_${cat.id}" min="0" max="${catSliderMax(cat)}" step="0.5" value="${cat.value}" ${open?"disabled":""}>
+        <input type="range" id="rng_${cat.id}" min="0" max="${catSliderMax(cat)}" step="0.5" value="${cat.value}" ${open?"disabled":""}>
+        <button class="step" data-step="1" data-t="cat" data-id="${cat.id}">+</button>
+      </div>
+      <div class="share" id="share_${cat.id}"></div>
+      ${hasSubs ? `<button class="toggle-sub" data-toggle="${cat.id}">${open?"▴ hide breakdown":"▾ show breakdown"}</button>
+      <div class="subs" id="subs_${cat.id}" style="display:${open?"block":"none"}"></div>` : ""}`;
+    wrap.appendChild(row);
+
+    const num = row.querySelector("input[type=number]"), rng = row.querySelector("input[type=range]");
+    const max = catSliderMax(cat);
+    const setCat = v=>{
+      v = Math.max(0, Math.min(max, parseFloat(v)||0));
+      if(cat.subs && cat._subsOpen){ /* read-only while breakdown open */ }
+      else {
+        if(cat.subs && cat.subs.length){
+          const sum = cat.subs.reduce((a,s)=>a+s.value,0);
+          if(sum>0){ const k=v/sum; cat.subs.forEach(s=>s.value=Math.round(s.value*k*100)/100); }
+        }
+        cat.value = Math.round(v*100)/100;
+        if(!cat.subs || !cat._subsOpen){ num.value=v; rng.value=v; }
+      }
+      if(cat.subs && cat._subsOpen) refreshSubInputs(cat.id);
+      save(); updateOutputs();
+    };
+    num.addEventListener("change", ()=>setCat(num.value));
+    rng.addEventListener("input", ()=>setCat(rng.value));
+
+    row.querySelectorAll(".step").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        const step = parseFloat(btn.dataset.step) * (cat.id ? 1 : 1);
+        setCat(cat.value + step*(cat.value>=100?5:1));
+      });
+    });
+
+    const tg = row.querySelector("[data-toggle]");
+    if(tg) tg.addEventListener("click", ()=>{
+      cat._subsOpen = !cat._subsOpen;
+      buildExpenditure(); updateOutputs();
+    });
+
+    if(hasSubs && open){
+      const subWrap = row.querySelector(".subs");
+      cat.subs.forEach(sub=>{
+        const smax = subSliderMax(cat, sub);
+        const srow = document.createElement("div");
+        srow.className = "item";
+        srow.innerHTML = `
+          <div class="item-head"><span class="name">${sub.label}</span><span class="eff" id="effs_${cat.id}_${sub.id}"></span></div>
+          <div class="ctrl-row">
+            <input type="number" id="nums_${cat.id}_${sub.id}" min="0" max="${smax}" step="0.5" value="${sub.value}">
+            <input type="range" id="rngs_${cat.id}_${sub.id}" min="0" max="${smax}" step="0.5" value="${sub.value}">
+          </div>`;
+        subWrap.appendChild(srow);
+        const n = srow.querySelector("input[type=number]"), r = srow.querySelector("input[type=range]");
+        const setSub = v=>{
+          v = Math.max(0, Math.min(smax, parseFloat(v)||0));
+          sub.value = Math.round(v*100)/100; n.value=v; r.value=v;
+          cat.value = Math.round(cat.subs.reduce((a,s)=>a+s.value,0)*100)/100;
+          const cnum=$("num_"+cat.id), crng=$("rng_"+cat.id);
+          if(cnum) cnum.value=cat.value; if(crng) crng.value=cat.value;
+          save(); updateOutputs();
+        };
+        n.addEventListener("change", ()=>setSub(n.value));
+        r.addEventListener("input", ()=>setSub(r.value));
+      });
+    }
+  });
+}
+
+function refreshSubInputs(catId){
+  const cat = DATA.expenditure.find(c=>c.id===catId);
+  if(!cat || !cat.subs) return;
+  cat.subs.forEach(s=>{
+    const n=$(`nums_${catId}_${s.id}`), r=$(`rngs_${catId}_${s.id}`);
+    if(n) n.value=s.value; if(r) r.value=s.value;
+  });
+  const cnum=$("num_"+catId), crng=$("rng_"+catId);
+  if(cnum) cnum.value=cat.value; if(crng) crng.value=cat.value;
+}
+
+/* ---------- Charts ---------- */
+const cut = (l,n)=> l.length>n ? l.slice(0,n-1)+"…" : l;
+let chExpPie, chIncPie, chCompare, chProj;
+
+function initCharts(){
+  Chart.defaults.color = "#93a0b8";
+  Chart.defaults.borderColor = "#2a3450";
+  Chart.defaults.font.family = '"Segoe UI",system-ui,sans-serif';
+
+  chExpPie = new Chart($("chartExpPie"), {
+    type:"doughnut",
+    data:{ labels:[], datasets:[{ data:[], backgroundColor:PALETTE, borderWidth:1, borderColor:"#171e2e" }]},
+    options:{ responsive:true, maintainAspectRatio:false, cutout:"52%",
+      plugins:{ legend:{ position:"right", labels:{ boxWidth:11, font:{size:11} } },
+        tooltip:{ callbacks:{ label: c => `${c.label}: ${euro(c.parsed)} (${(c.parsed/chartTotal("exp")*100).toFixed(1)}%)` } } } }
+  });
+
+  chIncPie = new Chart($("chartIncPie"), {
+    type:"doughnut",
+    data:{ labels:[], datasets:[{ data:[], backgroundColor:PALETTE, borderWidth:1, borderColor:"#171e2e" }]},
+    options:{ responsive:true, maintainAspectRatio:false, cutout:"52%",
+      plugins:{ legend:{ position:"right", labels:{ boxWidth:11, font:{size:11} } },
+        tooltip:{ callbacks:{ label: c => `${c.label}: ${euro(c.parsed)} (${(c.parsed/chartTotal("inc")*100).toFixed(1)}%)` } } } }
+  });
+
+  chCompare = new Chart($("chartCompare"), {
+    type:"bar",
+    data:{ labels:[], datasets:[
+      { label:"CSO baseline", data:[], backgroundColor:"#3b4a6b", borderRadius:4 },
+      { label:"Current scenario", data:[], backgroundColor:"#4f8cff", borderRadius:4 }]},
+    options:{ responsive:true, maintainAspectRatio:false,
+      scales:{ x:{ ticks:{ font:{size:10}, maxRotation:45, minRotation:30 } }, y:{ title:{display:true,text:"€ / week"} } },
+      plugins:{ legend:{ position:"top" } } }
+  });
+
+  chProj = new Chart($("chartProjection"), {
+    type:"line",
+    data:{ labels:Array.from({length:13},(_,i)=>"M"+i), datasets:[
+      { label:"CSO baseline", data:[], borderColor:"#64748b", borderDash:[6,4], tension:.25, pointRadius:0 },
+      { label:"Current scenario", data:[], borderColor:"#22c55e", backgroundColor:"rgba(34,197,94,.12)", fill:true, tension:.25, pointRadius:0 }]},
+    options:{ responsive:true, maintainAspectRatio:false,
+      scales:{ y:{ title:{display:true,text:"cumulative €"} }, x:{ title:{display:true,text:"months"} } },
+      plugins:{ legend:{ position:"top" } } }
+  });
+}
+function chartTotal(which){
+  const t = totals();
+  return which==="exp" ? t.exp : t.gross;
+}
+
+/* ---------- Outputs ---------- */
+function updateOutputs(){
+  const t = totals();
+  const dS = t.surplus - BASE_SURPLUS;
+
+  $("kpiGross").textContent = euro0(t.gross);
+  $("kpiNet").textContent = euro0(t.net);
+  $("kpiExp").textContent = euro0(t.exp);
+  $("kpiSurplus").textContent = euro0(t.surplus);
+  $("kpiAnnual").textContent = euro0(t.surplus*52);
+  setDelta($("kpiGrossDelta"), t.gross - t.baseGross);
+  setDelta($("kpiNetDelta"), t.net - t.baseNet);
+  setDelta($("kpiExpDelta"), t.exp - t.baseExp, true);
+  setDelta($("kpiSurplusDelta"), dS);
+  setDelta($("kpiAnnualDelta"), dS*52);
+  $("netInline").textContent = euro(t.net);
+  $("expInline").textContent = euro(t.exp);
+  $("kpiSurplus").className = "value " + (t.surplus>=0 ? "pos" : "neg");
+
+  DATA.income.forEach(i=>{
+    const e = $("effinc_"+i.id);
+    if(e){
+      const m = incomeMultiplier(i);
+      e.innerHTML = "<b>"+euro(effIncome(i))+"</b>" +
+        (m!==1 ? " <span style='color:"+(m>1?"#22c55e":"#ef4444")+"'>("+(m>1?"+":"")+((m-1)*100).toFixed(1)+"%)</span>" : "");
+    }
+  });
+
+  DATA.expenditure.forEach(cat=>{
+    const eff = effExp(cat);
+    const e = $("eff_"+cat.id);
+    if(e) e.innerHTML = `<b>${euro(eff)}</b>`;
+    const sh = $("share_"+cat.id);
+    if(sh) sh.textContent = `${(eff/t.exp*100).toFixed(1)}% of total spend · baseline ${euro(cat.value)}`;
+    if(cat.subs) cat.subs.forEach(s=>{
+      const se = $(`effs_${cat.id}_${s.id}`);
+      if(se) se.innerHTML = `<b>${euro(effSub(cat,s))}</b>`;
+    });
+  });
+
+  /* charts */
+  chExpPie.data.labels = DATA.expenditure.map(c=>cut(c.label,34));
+  chExpPie.data.datasets[0].data = DATA.expenditure.map(c=>+effExp(c).toFixed(2));
+  chExpPie.update("none");
+
+  const incItems = DATA.income.filter(i=>i.kind!=="deduction");
+  chIncPie.data.labels = incItems.map(i=>cut(i.label,34));
+  chIncPie.data.datasets[0].data = incItems.map(i=>+effIncome(i).toFixed(2));
+  chIncPie.update("none");
+
+  chCompare.data.labels = DATA.expenditure.map(c=>cut(c.label.split(" (")[0],18));
+  chCompare.data.datasets[0].data = DATA.expenditure.map(c=>+c.value.toFixed(2));
+  chCompare.data.datasets[1].data = DATA.expenditure.map(c=>+effExp(c).toFixed(2));
+  chCompare.update("none");
+
+  const monthly = t.surplus*52/12, baseMonthly = BASE_SURPLUS*52/12;
+  let acc=0, accB=0;
+  const proj=[0], projB=[0];
+  for(let i=1;i<=12;i++){ acc+=monthly; accB+=baseMonthly; proj.push(+acc.toFixed(0)); projB.push(+accB.toFixed(0)); }
+  chProj.data.datasets[0].data = projB;
+  chProj.data.datasets[1].data = proj;
+  chProj.update("none");
+}
+function setDelta(el, diff, invert){
+  const cls = Math.abs(diff)<0.005 ? "flat" : ((diff>0) !== !!invert ? "pos" : "neg");
+  el.className = "delta "+cls;
+  el.textContent = (diff>0?"+":"") + euro0(diff) + " vs baseline";
+}
+
+/* ---------- Import / export ---------- */
+function parseCSV(text){
+  const rows=[]; let row=[], cell="", q=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(q){
+      if(ch==='"'){ if(text[i+1]==='"'){cell+='"';i++;} else q=false; }
+      else cell+=ch;
+    } else {
+      if(ch==='"') q=true;
+      else if(ch===","){ row.push(cell); cell=""; }
+      else if(ch==="\n"||ch==="\r"){ if(ch==="\r"&&text[i+1]==="\n") i++; row.push(cell); cell=""; if(row.some(c=>c!=="")) rows.push(row); row=[]; }
+      else cell+=ch;
+    }
+  }
+  row.push(cell); if(row.some(c=>c!=="")) rows.push(row);
+  return rows;
+}
+
+function applyRows(rows){
+  if(!rows.length) throw new Error("file is empty");
+  /* find header row */
+  let header=null, start=0;
+  for(let i=0;i<Math.min(rows.length,10);i++){
+    const hn = rows[i].map(norm);
+    if(hn.some(h=>["type","category","section"].includes(h)) && hn.some(h=>["item","name","label","description"].includes(h))){
+      header=rows[i].map(norm); start=i+1; break;
+    }
+  }
+  let parsed;
+  if(header){
+    const iT = header.findIndex(h=>["type","category","section"].includes(h));
+    const iI = header.findIndex(h=>["item","name","label","description"].includes(h));
+    const iA = header.findIndex(h=>["amount","value","amounteur","weekly","amountweekly"].includes(h));
+    parsed = rows.slice(start).map(r=>({type:r[iT], item:r[iI], amount:r[iA]}));
+  } else {
+    parsed = rows.filter(r=>r.length>=2).map(r=>({type:r[0], item:r[1], amount:r[2]!==undefined?r[2]:r[1]}));
+    /* assume columns: Item, Amount if only two */
+    if(rows[0] && rows[0].length===2) parsed = rows.map(r=>({type:"", item:r[0], amount:r[1]}));
+  }
+
+  let updated=0, added=0, skipped=0;
+  parsed.forEach(r=>{
+    const label = String(r.item||"").trim();
+    let amt = parseFloat(String(r.amount??"").replace(/[€,\s]/g,""));
+    if(!label || !isFinite(amt)){ skipped++; return; }
+    amt = Math.round(amt*100)/100;
+    const t = norm(r.type);
+    const kind = t.startsWith("ded")||t.includes("tax")||t.includes("usc")||t.includes("prsi") ? "deduction"
+               : t.startsWith("inc")||t.includes("income") ? "income"
+               : t.startsWith("exp")||t.includes("spend")||t.includes("expense") ? "expenditure" : null;
+
+    /* match existing item by label */
+    const matchKey = norm(label.replace(/[\s\u2014-]*deduction$/i,""));
+    const inc = DATA.income.find(i=>norm(i.label)===norm(label) || norm(i.label.replace(/[\s\u2014-]*deduction$/i,""))===matchKey);
+    if(inc){ inc.value=amt; updated++; return; }
+    const cat = DATA.expenditure.find(c=>norm(c.label)===norm(label));
+    if(cat){ setCatValue(cat, amt); updated++; return; }
+    for(const c of DATA.expenditure){
+      if(!c.subs) continue;
+      const s = c.subs.find(s=>norm(s.label)===norm(label));
+      if(s){ s.value=amt; c.value=Math.round(c.subs.reduce((a,x)=>a+x.value,0)*100)/100; updated++; return; }
+    }
+    /* add new */
+    if(kind==="expenditure" || kind===null && t.includes("exp")){
+      DATA.expenditure.push({ id:"imp"+Date.now()+Math.floor(Math.random()*1e4), label, value:amt });
+      added++;
+    } else {
+      DATA.income.push({ id:"imp"+Date.now()+Math.floor(Math.random()*1e4), label, value:amt,
+        kind: kind==="deduction" ? "deduction" : (t.includes("transfer")||t.includes("social") ? "transfer" : "direct") });
+      added++;
+    }
+  });
+
+  buildIncome(); buildExpenditure(); save(); updateOutputs();
+  const status = $("importStatus");
+  status.className = "ok";
+  status.textContent = `✔ Import complete — ${updated} item(s) updated, ${added} added${skipped?`, ${skipped} skipped (unreadable)`:''}.`;
+}
+
+function setCatValue(cat, amt){
+  if(cat.subs && cat.subs.length && !cat._subsOpen){
+    const sum = cat.subs.reduce((a,s)=>a+s.value,0);
+    if(sum>0){ const k=amt/sum; cat.subs.forEach(s=>s.value=Math.round(s.value*k*100)/100); }
+  }
+  cat.value = amt;
+}
+
+function handleFile(file){
+  const status = $("importStatus");
+  status.className = "";
+  const done = (data)=>{
+    try{ applyRows(data); }
+    catch(err){ status.className="err"; status.textContent = "✖ Import failed: "+err.message; }
+  };
+  if(/\.csv$/i.test(file.name)){
+    const reader=new FileReader();
+    reader.onload=e=>done(parseCSV(e.target.result));
+    reader.readAsText(file);
+  } else {
+    const reader=new FileReader();
+    reader.onload=e=>{
+      try{
+        const wb=XLSX.read(e.target.result,{type:"array"});
+        done(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:""}));
+      }catch(err){ status.className="err"; status.textContent="✖ Could not read workbook: "+err.message; }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+}
+
+function exportCSV(){
+  const lines = [["Type","Item","Amount (weekly EUR)"].join(",")];
+  DATA.income.forEach(i=>lines.push([i.kind==="deduction"?"deduction":"income", `"${i.label}"`, i.value.toFixed(2)].join(",")));
+  DATA.expenditure.forEach(c=>{
+    lines.push(["expenditure", `"${c.label}"`, c.value.toFixed(2)].join(","));
+    (c.subs||[]).forEach(s=>lines.push(["expenditure", `"${c.label} — ${s.label}"`, s.value.toFixed(2)].join(",")));
+  });
+  lines.push("");
+  lines.push(["# Macro settings (change vs baseline)"].join(","));
+  MACRO_DEFS.forEach(d=>lines.push([`macro,${d.label},${DATA.macros[d.id]??d.def}`].join(",")));
+  const blob = new Blob([lines.join("\n")],{type:"text/csv"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download="irish-household-budget.csv"; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function downloadTemplate(){
+  const csv = `Type,Item,Amount
+income,Employment income (gross wages),1150
+income,Self-employment / farm income,95
+income,Pensions rent & investment income,264
+income,Social transfers (state pension child benefit etc.),227
+deduction,Income tax (PAYE),252
+deduction,USC,63
+deduction,PRSI,70
+expenditure,Housing (rent mortgage insurance LPT refuse upkeep),184.56
+expenditure,Food,160.93
+expenditure,Transport,142.39
+expenditure,Miscellaneous goods services & other,333.02
+expenditure,Fuel & light (electricity gas oil solid fuel),63.11
+expenditure,Clothing & footwear,39.54
+expenditure,Household durable goods (furniture appliances),34.98
+expenditure,Alcoholic drink & tobacco,28.38
+expenditure,Household non-durable goods (cleaning toiletries),20.56`;
+  const blob=new Blob([csv],{type:"text/csv"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download="budget-import-template.csv"; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ---------- Wiring ---------- */
+buildMacros();
+buildIncome();
+buildExpenditure();
+initCharts();
+updateOutputs();
+
+$("btnReset").addEventListener("click", ()=>{
+  DATA = freshData();
+  localStorage.removeItem(STORE_KEY);
+  buildMacros(); buildIncome(); buildExpenditure(); updateOutputs();
+});
+$("btnMacroReset").addEventListener("click", ()=>{
+  DATA.macros = JSON.parse(JSON.stringify(BASELINE.macros));
+  buildMacros(); save(); updateOutputs();
+});
+$("btnExport").addEventListener("click", exportCSV);
+$("btnTemplate").addEventListener("click", downloadTemplate);
+$("fileInput").addEventListener("change", e=>{
+  if(e.target.files[0]) handleFile(e.target.files[0]);
+  e.target.value="";
+});
+</script>
+</body>
+</html>
